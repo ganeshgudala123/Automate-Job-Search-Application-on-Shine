@@ -1,0 +1,198 @@
+import io.github.bonigarcia.wdm.WebDriverManager;
+import org.apache.commons.io.FileUtils;
+import org.openqa.selenium.*;
+import org.openqa.selenium.chrome.ChromeDriver;
+import org.openqa.selenium.chrome.ChromeOptions;
+import org.openqa.selenium.support.ui.ExpectedConditions;
+import org.openqa.selenium.support.ui.WebDriverWait;
+
+import com.itextpdf.text.Document;
+import com.itextpdf.text.Image;
+import com.itextpdf.text.Paragraph;
+import com.itextpdf.text.pdf.PdfWriter;
+
+import java.io.*;
+import java.time.Duration;
+import java.util.List;
+
+public class ganesh {
+    private static FileWriter logWriter;
+
+    public static void main(String[] args) throws Exception {
+        WebDriverManager.chromedriver().setup();
+        ChromeOptions opts = new ChromeOptions();
+        opts.addArguments("--start-maximized");
+        WebDriver driver = new ChromeDriver(opts);
+        WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(20));
+
+        // Prepare log file
+        logWriter = new FileWriter("shine_job_log.txt", false);
+
+        try {
+            // Step 1: Open Shine.com
+            driver.get("https://www.shine.com");
+            writeLog("Title: " + driver.getTitle());
+            writeLog("URL: " + driver.getCurrentUrl());
+
+            // Step 2: Click Login
+            wait.until(ExpectedConditions.elementToBeClickable(
+                By.xpath("//a[contains(.,'Login') or contains(@href,'login')]"))).click();
+
+            // Step 3: Enter login credentials
+            WebElement email = wait.until(ExpectedConditions.visibilityOfElementLocated(
+                By.xpath("//input[@name='email' or @placeholder='Email']")));
+            WebElement password = driver.findElement(
+                By.xpath("//input[@name='password' or @placeholder='Password']"));
+
+            email.sendKeys("YOUR_EMAIL_HERE");
+            password.sendKeys("YOUR_PASSWORD_HERE");
+
+            driver.findElement(By.xpath("//button[contains(.,'Login') or contains(.,'Sign In')]")).click();
+
+            // Step 4: Wait until login is successful
+            wait.until(ExpectedConditions.visibilityOfElementLocated(
+                By.xpath("//a[contains(@href,'/profile')] | //div[contains(@class,'user')]")));
+
+            takeScreenshot(driver, "shine_after_login.png");
+            writeLog("✅ Login successful!");
+
+            // Step 5: Search for Software Tester jobs
+            WebElement jobTitleBox = wait.until(ExpectedConditions.elementToBeClickable(
+                By.xpath("//input[contains(@placeholder,'Job title') or @name='text']")));
+            jobTitleBox.clear();
+            jobTitleBox.sendKeys("Software Tester");
+
+            WebElement locBox = driver.findElement(
+                By.xpath("//input[contains(@placeholder,'Location') or @name='loc']"));
+            locBox.clear();
+            locBox.sendKeys("Hyderabad");
+
+            WebElement expBox = driver.findElement(
+                By.xpath("//input[contains(@placeholder,'Experience') or @name='exp']"));
+            expBox.clear();
+            expBox.sendKeys("2");
+
+            // Click search
+            WebElement searchBtn = driver.findElement(
+                By.xpath("//button[contains(.,'Search') or contains(@id,'search-button')]"));
+            searchBtn.click();
+
+            // Step 6: Wait for job results
+            wait.until(ExpectedConditions.visibilityOfElementLocated(
+                By.xpath("//div[contains(@class,'jobList')] | //ul[contains(@class,'searchResults')]")));
+
+            List<WebElement> jobResults = driver.findElements(
+                By.xpath("//div[contains(@class,'job-details')] | //div[contains(@class,'job-card')]"));
+
+            if (jobResults.size() < 2) {
+                writeLog("⚠ Less than 2 jobs found. Adjust search filters.");
+                return;
+            }
+
+            // Step 7: Select the 2nd job
+            WebElement secondJob = jobResults.get(1);
+
+            String jobTitle = "N/A", company = "N/A";
+            try { jobTitle = secondJob.findElement(By.xpath(".//h2 | .//a")).getText(); } catch (Exception ignored) {}
+            try { company = secondJob.findElement(By.xpath(".//h3 | .//p[contains(@class,'company')]")).getText(); } catch (Exception ignored) {}
+
+            writeLog("Applying to: " + jobTitle + " at " + company);
+            secondJob.click();
+
+            // Step 8: Switch to new tab if job opened in new window
+            for (String winHandle : driver.getWindowHandles()) {
+                driver.switchTo().window(winHandle);
+            }
+
+            // Step 9: Click Apply button
+            wait.until(ExpectedConditions.elementToBeClickable(
+                By.xpath("//button[contains(.,'Apply') or contains(.,'Apply Now')]"))).click();
+
+            // Step 10: Verify application confirmation
+            try {
+                WebElement confirm = wait.until(ExpectedConditions.visibilityOfElementLocated(
+                    By.xpath("//*[contains(text(),'Applied') or contains(text(),'Application submitted')] | //div[contains(@class,'applied')]")));
+                writeLog("✅ Application Confirmation: " + confirm.getText());
+            } catch (Exception ex) {
+                writeLog("⚠ Could not find application confirmation. Update locator if needed.");
+            }
+
+            takeScreenshot(driver, "shine_after_apply.png");
+
+        } finally {
+            driver.quit();
+            logWriter.close();
+            generatePDF(); // create PDF after everything
+        }
+    }
+
+    // Screenshot helper
+    private static void takeScreenshot(WebDriver driver, String fileName) {
+        try {
+            File src = ((TakesScreenshot) driver).getScreenshotAs(OutputType.FILE);
+            File dest = new File("./" + fileName);
+            FileUtils.copyFile(src, dest);
+            writeLog("📸 Saved screenshot: " + dest.getAbsolutePath());
+        } catch (Exception e) {
+            writeLog("⚠ Screenshot failed: " + e.getMessage());
+        }
+    }
+
+    // Logging helper
+    private static void writeLog(String message) {
+        try {
+            System.out.println(message); // print in console
+            logWriter.write(message + "\n"); // save in file
+            logWriter.flush();
+        } catch (IOException e) {
+            System.out.println("⚠ Log write failed: " + e.getMessage());
+        }
+    }
+
+    // PDF generator
+    private static void generatePDF() {
+        try {
+            Document document = new Document();
+            PdfWriter.getInstance(document, new FileOutputStream("Shine_Job_Report.pdf"));
+            document.open();
+
+            document.add(new Paragraph("Shine Job Application Automation Report\n\n"));
+
+            // Add logs
+            File logFile = new File("shine_job_log.txt");
+            if (logFile.exists()) {
+                BufferedReader br = new BufferedReader(new FileReader(logFile));
+                String line;
+                document.add(new Paragraph("---- LOGS ----\n"));
+                while ((line = br.readLine()) != null) {
+                    document.add(new Paragraph(line));
+                }
+                document.add(new Paragraph("\n"));
+                br.close();
+            } else {
+                document.add(new Paragraph("⚠ Log file not found!\n\n"));
+            }
+
+            // Add screenshots
+            String[] screenshots = {"shine_after_login.png", "shine_after_apply.png"};
+            for (String ss : screenshots) {
+                File f = new File(ss);
+                if (f.exists()) {
+                    Image img = Image.getInstance(ss);
+                    img.scaleToFit(500, 400);
+                    document.add(new Paragraph("Screenshot: " + ss));
+                    document.add(img);
+                    document.add(new Paragraph("\n"));
+                } else {
+                    document.add(new Paragraph("⚠ Screenshot not found: " + ss + "\n\n"));
+                }
+            }
+
+            document.close();
+            System.out.println("✅ PDF Report generated: Shine_Job_Report.pdf");
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}
